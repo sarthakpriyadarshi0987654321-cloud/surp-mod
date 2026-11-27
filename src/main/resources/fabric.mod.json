@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "spearmaceswap",
+  "version": "${version}",
+  "name": "Spear-Mace Attribute Swap",
+  "description": "Performs a 1-click same-tick attribute swap between a Spear and a Mace on melee attacks.",
+  "authors": [
+    "OPSURVIVALX"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.opsurvivalx.spearmaceswap.SpearMaceSwapClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": ">=26.1",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
