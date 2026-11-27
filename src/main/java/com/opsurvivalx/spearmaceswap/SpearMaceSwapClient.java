@@ -64,6 +64,7 @@ public class SpearMaceSwapClient implements ClientModInitializer {
     private static KeyMapping modeKey;
     private static KeyMapping autoReturnKey;
     private static KeyMapping hudToggleKey;
+    private static KeyMapping lungeKey;
 
     private static boolean enabled = true;
     private static boolean autoReturn = true;
@@ -98,6 +99,10 @@ public class SpearMaceSwapClient implements ClientModInitializer {
         hudToggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.spearmaceswap.hud", InputConstants.KEY_K, KEY_CATEGORY
         ));
+        // Default is Left Alt, but players can rebind this in Options -> Controls.
+        lungeKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.spearmaceswap.lunge", InputConstants.KEY_LALT, KEY_CATEGORY
+        ));
 
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.CHAT,
@@ -121,7 +126,7 @@ public class SpearMaceSwapClient implements ClientModInitializer {
 
             // Alt + left-click while holding a spear. The player starts and ends
             // with the spear selected; the quick slot is only used during cooldown.
-            if (isSpear(held) && client.hasAltDown()) {
+            if (isSpear(held) && lungeKey.isDown()) {
                 if (pendingReturnSlot != -1) {
                     setStatus("WAIT FOR WEAPON RETURN");
                     return true;
@@ -369,7 +374,7 @@ public class SpearMaceSwapClient implements ClientModInitializer {
                 + " | RETURN " + (autoReturn ? "ON" : "OFF");
         String secondLine = lastStatusTicks > 0
                 ? lastStatus
-                : "ALT+LMB LUNGE | K HUD";
+                : "LUNGE KEY + LMB | K HUD";
         graphics.text(client.font, firstLine, 8, 8, 0xFFFFFFFF, true);
         graphics.text(client.font, secondLine, 8, 19, 0xFFFFFFFF, true);
     }

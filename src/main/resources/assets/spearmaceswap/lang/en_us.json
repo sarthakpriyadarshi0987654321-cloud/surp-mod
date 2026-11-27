@@ -3,5 +3,6 @@
   "key.spearmaceswap.toggle": "Toggle 1-Click Swap (ON/OFF)",
   "key.spearmaceswap.mode": "Cycle Swap Mode",
   "key.spearmaceswap.auto_return": "Toggle Auto-Return to Original Slot",
-  "key.spearmaceswap.hud": "Toggle Minimal HUD (SHOW/HIDE)"
+  "key.spearmaceswap.hud": "Toggle Minimal HUD (SHOW/HIDE)",
+  "key.spearmaceswap.lunge": "Lunge Cooldown Swap (hold + left-click)"
 }
