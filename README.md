@@ -1,28 +1,36 @@
 # Spear-Mace Attribute Swap (Fabric 26.3)
 
-Client-side Fabric mod with same-tick Spear/Mace swapping, a Lunge cooldown-swap shortcut, and a minimal status HUD.
+Client-side Fabric mod with one-click Spear/Mace swapping, an Alt-click Lunge cooldown swap, and a minimal white-text HUD.
 
 ## Controls
 
 | Input | Action |
 |---|---|
-| G | Toggle 1-click Spear/Mace swap |
+| G | Toggle normal 1-click Spear/Mace swap |
 | H | Cycle Spear -> Mace, Mace -> Spear, Auto Both |
-| J | Toggle normal auto-return |
-| K | Show / hide the HUD |
-| **Hold Alt + left-click while holding a Spear** | **Lunge cooldown swap** |
+| J | Toggle normal weapon auto-return |
+| K | Show / hide the minimal HUD |
+| **Alt + left-click while holding a Spear** | **Lunge cooldown swap; starts and ends with the Spear selected** |
 
 ## Lunge cooldown swap
 
-While holding a Spear, hold **Alt** and left-click an entity. The mod selects an empty hotbar slot first; if none is available, it uses a food slot (for example bread or porkchop). It sends that selected-slot packet before vanilla processes the attack, then automatically returns to the Spear after one tick so the next Alt-click can be used.
+Keep the Spear selected and put an empty hotbar slot or a fast-cooldown item in another hotbar slot. Good options include bread, cooked porkchop, golden carrot, wind charge, or ender pearl. Avoid swords, axes, maces, pickaxes, or other weapons with slow attack speed.
 
-This is a cooldown/attribute-swap technique for the Java spear's Lunge jab. It does not create a dash by itself: the Spear must have the **Lunge** enchantment, the jab must be valid, and normal Lunge conditions (including enough hunger and not being in water or flying with an Elytra) still apply. Server anti-cheat or server-side combat changes may reject or alter swap techniques.
+When you press **Alt + left-click** while holding the Spear, the mod:
+1. Temporarily selects the empty/food/utility slot so the attack cooldown is charged using its faster/default attack speed.
+2. Waits until the cooldown is fully charged.
+3. Selects the Spear and invokes Minecraft's native spear jab/Lunge action.
+4. Leaves the Spear selected.
 
-The HUD is intentionally tiny: two lines of white text with no background. Press K to hide/show it. F1 also hides it with the normal game HUD.
+You start with the Spear and finish with the Spear. The action is queued from one Alt + left-click; you do not need to manually switch slots or keep Alt held while it charges. The Spear must have the Lunge enchantment and the player must meet the normal Lunge conditions (enough hunger, not in water, not riding, and not gliding with an Elytra). Server-side anti-cheat or custom combat rules may block inventory-swap techniques.
 
 ## Standard Spear/Mace swap
 
-Put both a Spear and Mace in the hotbar. In Auto Both mode, left-click an entity while holding either weapon. The mod changes to the matching weapon before vanilla sends the attack.
+Put both a Spear and a Mace in the hotbar. In Auto Both mode, left-click an entity while holding either weapon. The mod changes to the matching weapon before vanilla processes the attack.
+
+## HUD
+
+The HUD is two tiny lines of white text with no background. It shows swap/mode/return state and the last Lunge status. Press K to hide/show it. F1 also hides it with the normal game HUD.
 
 ## Build
 

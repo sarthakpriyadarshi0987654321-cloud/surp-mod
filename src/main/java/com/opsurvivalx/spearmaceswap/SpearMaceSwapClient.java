@@ -17,19 +17,22 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.phys.EntityHitResult;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.world.phys.HitResult;
+
+import java.lang.reflect.Method;
 
 /**
  * Client-side Spear <-> Mace swap helper for Minecraft 26.3.
  *
- * The selected-slot packet is sent before vanilla sends the attack packet.
- * This keeps the server's selected hotbar slot in sync with the weapon used.
+ * Alt + left-click while holding a spear charges the attack using a fast
+ * hotbar item, then invokes Minecraft's native spear jab and leaves the
+ * spear selected.
  */
-public class SpearMaceSwapClient implements ClientModInitializer {
+public class SpearMaceSwapClient {
 
     public static final String MOD_ID = "spearmaceswap";
     private static final int AUTO_RETURN_DELAY_TICKS = 3;
+    private static final int MAX_LUNGE_WAIT_TICKS = 100;
 
     private enum SwapMode {
         SPEAR_TO_MACE("Spear -> Mace"),
@@ -62,15 +65,26 @@ public class SpearMaceSwapClient implements ClientModInitializer {
     private static boolean hudVisible = true;
     private static SwapMode mode = SwapMode.AUTO_BOTH;
 
+    // Normal spear/mace return state.
     private static int pendingReturnSlot = -1;
     private static int pendingSwappedSlot = -1;
     private static int returnDelayTicks = 0;
 
-    private static String lastStatus = "READY - AIM AT AN ENTITY";
-    private static int lastStatusTicks = 0;
+    // Lunge cooldown-swap state. The player begins and ends with the spear.
+    private static boolean pendingLunge = false;
+    private static int lungeSpearSlot = -1;
+    private static int lungeQuickSlot = -1;
+    private static int lungeWaitTicks = 0;
+    private static HitResult lungeHitResult;
 
-    @Override
-    public void onInitializeClient() {
+    private static String lastStatus = "READY";
+    private static int lastStatusTicks = 0;
+    private static Method nativeStartAttackMethod;
+
+    private SpearMaceSwapClient() {
+    }
+
+    public static void initialize() {
         toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.spearmaceswap.toggle", InputConstants.KEY_G, KEY_CATEGORY
         ));
@@ -90,15 +104,13 @@ public class SpearMaceSwapClient implements ClientModInitializer {
                 SpearMaceSwapClient::renderHud
         );
 
-        // Runs before vanilla processes the left-click attack.
         ClientPreAttackCallback.EVENT.register((client, player, clickCount) -> {
-            if (!enabled || clickCount == 0 || client.hitResult == null
-                    || !(client.hitResult instanceof EntityHitResult)) {
-                return false;
+            // Keep cancelling vanilla attacks while a delayed Lunge is in progress.
+            if (pendingLunge) {
+                return true;
             }
 
-            if (pendingReturnSlot != -1) {
-                setStatus("WAITING FOR AUTO-RETURN");
+            if (!enabled || clickCount == 0 || client.hitResult == null) {
                 return false;
             }
 
@@ -106,31 +118,37 @@ public class SpearMaceSwapClient implements ClientModInitializer {
             int currentSlot = inventory.getSelectedSlot();
             ItemStack held = inventory.getItem(currentSlot);
 
-            boolean holdingSpear = isSpear(held);
-            boolean holdingMace = isMace(held);
+            // Alt + left-click while starting with the spear.
+            if (isSpear(held) && client.hasAltDown()) {
+                if (pendingReturnSlot != -1) {
+                    setStatus("WAIT FOR WEAPON RETURN");
+                    return true;
+                }
 
-            // Alt + left-click performs a Lunge/cooldown swap.
-            if (holdingSpear && isAltDown(client)) {
                 int quickSlot = findQuickCooldownSlot(inventory, currentSlot);
                 if (quickSlot == -1) {
-                    setStatus("LUNGE NEEDS EMPTY SLOT OR FOOD");
-                    return false;
+                    setStatus("NEED EMPTY / FOOD HOTBAR SLOT");
+                    return true;
                 }
 
-                inventory.setSelectedSlot(quickSlot);
-                if (client.getConnection() != null) {
-                    client.getConnection().send(new ServerboundSetCarriedItemPacket(quickSlot));
-                }
+                pendingLunge = true;
+                lungeSpearSlot = currentSlot;
+                lungeQuickSlot = quickSlot;
+                lungeWaitTicks = 0;
+                lungeHitResult = client.hitResult;
 
-                String quickItem = inventory.getItem(quickSlot).isEmpty() ? "EMPTY HAND" : "FOOD SLOT";
-                setStatus("LUNGE DASH SWAP: " + quickItem);
-
-                // Return after the attack tick so another Alt-click can trigger.
-                pendingReturnSlot = currentSlot;
-                pendingSwappedSlot = quickSlot;
-                returnDelayTicks = 1;
-                return false;
+                selectHotbarSlot(client, quickSlot);
+                setStatus("LUNGE: CHARGING ON QUICK SLOT");
+                return true; // Do not let vanilla attack before the swap sequence.
             }
+
+            if (pendingReturnSlot != -1) {
+                setStatus("WAITING FOR WEAPON RETURN");
+                return true;
+            }
+
+            boolean holdingSpear = isSpear(held);
+            boolean holdingMace = isMace(held);
 
             int targetSlot = findSwapTargetSlot(inventory, holdingSpear, holdingMace);
             if (targetSlot == -1) {
@@ -148,15 +166,8 @@ public class SpearMaceSwapClient implements ClientModInitializer {
                 return false;
             }
 
-            // Update local selection immediately and queue the slot packet before
-            // vanilla continues and sends its entity-attack packet.
-            inventory.setSelectedSlot(targetSlot);
-            if (client.getConnection() != null) {
-                client.getConnection().send(new ServerboundSetCarriedItemPacket(targetSlot));
-            }
-
-            String targetName = isMace(inventory.getItem(targetSlot)) ? "MACE" : "SPEAR";
-            setStatus("SWAPPED TO " + targetName);
+            selectHotbarSlot(client, targetSlot);
+            setStatus("SWAPPED TO " + (isMace(inventory.getItem(targetSlot)) ? "MACE" : "SPEAR"));
 
             if (autoReturn) {
                 pendingReturnSlot = currentSlot;
@@ -169,12 +180,16 @@ public class SpearMaceSwapClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null) {
                 clearPendingReturn();
+                clearPendingLunge();
                 return;
             }
 
             while (toggleKey.consumeClick()) {
                 enabled = !enabled;
                 setStatus(enabled ? "SWAP ENABLED" : "SWAP DISABLED");
+                if (!enabled) {
+                    cancelLunge(client, "LUNGE CANCELLED");
+                }
             }
             while (modeKey.consumeClick()) {
                 mode = mode.next();
@@ -191,23 +206,8 @@ public class SpearMaceSwapClient implements ClientModInitializer {
                 hudVisible = !hudVisible;
             }
 
-            if (pendingReturnSlot != -1) {
-                // Do not override a manual hotbar selection made by the player.
-                if (client.player.getInventory().getSelectedSlot() != pendingSwappedSlot) {
-                    clearPendingReturn();
-                    setStatus("AUTO-RETURN CANCELLED");
-                } else if (returnDelayTicks > 0) {
-                    returnDelayTicks--;
-                } else {
-                    int slotToRestore = pendingReturnSlot;
-                    client.player.getInventory().setSelectedSlot(slotToRestore);
-                    if (client.getConnection() != null) {
-                        client.getConnection().send(new ServerboundSetCarriedItemPacket(slotToRestore));
-                    }
-                    clearPendingReturn();
-                    setStatus("RETURNED TO ORIGINAL WEAPON");
-                }
-            }
+            tickLunge(client);
+            tickNormalReturn(client);
 
             if (lastStatusTicks > 0) {
                 lastStatusTicks--;
@@ -215,15 +215,154 @@ public class SpearMaceSwapClient implements ClientModInitializer {
         });
     }
 
-    private static boolean isAltDown(Minecraft client) {
-        long window = client.getWindow().getWindow();
-        return GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_ALT) == GLFW.GLFW_PRESS
-                || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_ALT) == GLFW.GLFW_PRESS;
+    private static void tickLunge(Minecraft client) {
+        if (!pendingLunge || client.player == null) {
+            return;
+        }
+
+        Inventory inventory = client.player.getInventory();
+
+        // If the player manually scrolls to another slot, cancel rather than fighting their input.
+        if (inventory.getSelectedSlot() != lungeQuickSlot) {
+            clearPendingLunge();
+            setStatus("LUNGE CANCELLED - SLOT CHANGED");
+            return;
+        }
+
+        lungeWaitTicks++;
+
+        // The quick item (empty hand, bread, golden carrot, etc.) supplies the
+        // faster attack cooldown. Once ready, swap to spear and run native jab.
+        if (client.player.getAttackStrengthScale(0.0F) >= 1.0F) {
+            selectHotbarSlot(client, lungeSpearSlot);
+
+            HitResult currentHitResult = client.hitResult;
+            client.hitResult = lungeHitResult;
+            boolean attackStarted = invokeNativeStartAttack(client);
+            client.hitResult = currentHitResult;
+
+            if (attackStarted) {
+                clearPendingLunge();
+                setStatus("LUNGE JAB FIRED - SPEAR READY");
+                return;
+            }
+
+            // startAttack can reject a click during miss-time / busy-hand frames.
+            // Return to the quick slot and retry while charging, up to the timeout.
+            selectHotbarSlot(client, lungeQuickSlot);
+        }
+
+        if (lungeWaitTicks >= MAX_LUNGE_WAIT_TICKS) {
+            selectHotbarSlot(client, lungeSpearSlot);
+            clearPendingLunge();
+            setStatus("LUNGE TIMEOUT - TRY AGAIN");
+        }
+    }
+
+    private static boolean invokeNativeStartAttack(Minecraft client) {
+        try {
+            if (nativeStartAttackMethod == null) {
+                // method_1536 is the intermediary name used by Fabric at runtime.
+                // Mojang-mapped name is included as a development fallback.
+                for (String name : new String[]{"method_1536", "startAttack", "doAttack"}) {
+                    try {
+                        nativeStartAttackMethod = Minecraft.class.getDeclaredMethod(name);
+                        nativeStartAttackMethod.setAccessible(true);
+                        break;
+                    } catch (NoSuchMethodException ignored) {
+                        // Try the next name for this runtime mapping set.
+                    }
+                }
+            }
+
+            if (nativeStartAttackMethod == null) {
+                setStatus("LUNGE ERROR - ATTACK METHOD NOT FOUND");
+                return false;
+            }
+
+            Object result = nativeStartAttackMethod.invoke(client);
+            return result instanceof Boolean value && value;
+        } catch (ReflectiveOperationException | RuntimeException exception) {
+            setStatus("LUNGE ERROR - SEE LOG");
+            return false;
+        }
+    }
+
+    private static void tickNormalReturn(Minecraft client) {
+        if (pendingReturnSlot == -1 || pendingLunge) {
+            return;
+        }
+
+        if (client.player.getInventory().getSelectedSlot() != pendingSwappedSlot) {
+            clearPendingReturn();
+            setStatus("AUTO-RETURN CANCELLED");
+        } else if (returnDelayTicks > 0) {
+            returnDelayTicks--;
+        } else {
+            int slotToRestore = pendingReturnSlot;
+            selectHotbarSlot(client, slotToRestore);
+            clearPendingReturn();
+            setStatus("RETURNED TO ORIGINAL WEAPON");
+        }
+    }
+
+    private static void cancelLunge(Minecraft client, String message) {
+        if (!pendingLunge) {
+            return;
+        }
+        selectHotbarSlot(client, lungeSpearSlot);
+        clearPendingLunge();
+        setStatus(message);
+    }
+
+    private static void selectHotbarSlot(Minecraft client, int slot) {
+        if (client.player == null || slot < 0 || slot > 8) {
+            return;
+        }
+        client.player.getInventory().setSelectedSlot(slot);
+        if (client.getConnection() != null) {
+            client.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
+        }
+    }
+
+    private static void clearPendingReturn() {
+        pendingReturnSlot = -1;
+        pendingSwappedSlot = -1;
+        returnDelayTicks = 0;
+    }
+
+    private static void clearPendingLunge() {
+        pendingLunge = false;
+        lungeSpearSlot = -1;
+        lungeQuickSlot = -1;
+        lungeWaitTicks = 0;
+        lungeHitResult = null;
+    }
+
+    private static void setStatus(String message) {
+        lastStatus = message;
+        lastStatusTicks = 50;
+    }
+
+    private static void renderHud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+        Minecraft client = Minecraft.getInstance();
+        if (!hudVisible || client.player == null) {
+            return;
+        }
+
+        String firstLine = "SWAP " + (enabled ? "ON" : "OFF")
+                + " | " + mode.label.toUpperCase()
+                + " | RETURN " + (autoReturn ? "ON" : "OFF");
+        String secondLine = lastStatusTicks > 0
+                ? lastStatus
+                : "ALT+LMB LUNGE | K HUD";
+        graphics.text(client.font, firstLine, 8, 8, 0xFFFFFFFF, true);
+        graphics.text(client.font, secondLine, 8, 19, 0xFFFFFFFF, true);
     }
 
     /**
-     * Prefer an empty hand, then a food item. Both use the player's default
-     * attack speed instead of the spear's slow attack-speed modifier.
+     * Prefer an empty slot, then items with no weapon attack-speed penalty.
+     * The listed foods/utility items are safe quick-cooldown choices.
      */
     private static int findQuickCooldownSlot(Inventory inventory, int currentSlot) {
         for (int slot = 0; slot < 9; slot++) {
@@ -233,14 +372,14 @@ public class SpearMaceSwapClient implements ClientModInitializer {
         }
 
         for (int slot = 0; slot < 9; slot++) {
-            if (slot != currentSlot && isFoodCooldownItem(inventory.getItem(slot))) {
+            if (slot != currentSlot && isQuickCooldownItem(inventory.getItem(slot))) {
                 return slot;
             }
         }
         return -1;
     }
 
-    private static boolean isFoodCooldownItem(ItemStack stack) {
+    private static boolean isQuickCooldownItem(ItemStack stack) {
         if (stack.isEmpty()) {
             return false;
         }
@@ -258,37 +397,10 @@ public class SpearMaceSwapClient implements ClientModInitializer {
                     "rabbit_stew", "suspicious_stew", "melon_slice",
                     "sweet_berries", "glow_berries", "dried_kelp",
                     "chorus_fruit", "rotten_flesh", "spider_eye",
-                    "honey_bottle" -> true;
+                    "honey_bottle", "wind_charge", "ender_pearl",
+                    "snowball", "egg" -> true;
             default -> false;
         };
-    }
-
-    private static void clearPendingReturn() {
-        pendingReturnSlot = -1;
-        pendingSwappedSlot = -1;
-        returnDelayTicks = 0;
-    }
-
-    private static void setStatus(String message) {
-        lastStatus = message;
-        lastStatusTicks = 50;
-    }
-
-    private static void renderHud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
-        Minecraft client = Minecraft.getInstance();
-        if (!hudVisible || client.player == null) {
-            return;
-        }
-
-        // Minimal HUD: white text only, no panel or coloured decoration.
-        String firstLine = "SPEAR-MACE " + (enabled ? "ON" : "OFF")
-                + " | " + mode.label.toUpperCase()
-                + " | RETURN " + (autoReturn ? "ON" : "OFF");
-        String secondLine = lastStatusTicks > 0
-                ? lastStatus
-                : "ALT+LMB LUNGE DASH | K HUD";
-        graphics.text(client.font, firstLine, 8, 8, 0xFFFFFFFF, true);
-        graphics.text(client.font, secondLine, 8, 19, 0xFFFFFFFF, true);
     }
 
     private static int findSwapTargetSlot(Inventory inventory, boolean holdingSpear, boolean holdingMace) {
