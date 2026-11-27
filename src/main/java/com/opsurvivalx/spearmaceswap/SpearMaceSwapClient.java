@@ -5,11 +5,9 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -120,19 +118,14 @@ public class SpearMaceSwapClient implements ClientModInitializer {
 
             while (toggleKey.consumeClick()) {
                 enabled = !enabled;
-                showStatus(client, "Attribute Swap: " + (enabled ? "ON (" + mode.label + ")" : "OFF"),
-                        enabled ? ChatFormatting.GREEN : ChatFormatting.RED);
             }
 
             while (modeKey.consumeClick()) {
                 mode = mode.next();
-                showStatus(client, "Swap Mode: " + mode.label, ChatFormatting.AQUA);
             }
 
             while (autoReturnKey.consumeClick()) {
                 autoReturn = !autoReturn;
-                showStatus(client, "Auto-Return Slot: " + (autoReturn ? "ON" : "OFF"),
-                        autoReturn ? ChatFormatting.YELLOW : ChatFormatting.GRAY);
             }
 
             if (pendingReturnSlot != -1) {
@@ -194,7 +187,4 @@ public class SpearMaceSwapClient implements ClientModInitializer {
         return path.equals("spear") || path.endsWith("_spear");
     }
 
-    private static void showStatus(Minecraft client, String message, ChatFormatting color) {
-        client.player.displayClientMessage(Component.literal(message).withStyle(color), true);
-    }
 }
