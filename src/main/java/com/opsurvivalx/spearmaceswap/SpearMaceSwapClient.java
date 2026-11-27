@@ -195,6 +195,6 @@ public class SpearMaceSwapClient implements ClientModInitializer {
     }
 
     private static void showStatus(Minecraft client, String message, ChatFormatting color) {
-        client.gui.setOverlayMessage(Component.literal(message).withStyle(color), false);
+        client.player.displayClientMessage(Component.literal(message).withStyle(color), true);
     }
 }
