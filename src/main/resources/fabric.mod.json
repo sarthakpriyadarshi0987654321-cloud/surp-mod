@@ -3,7 +3,8 @@
   "id": "spearmaceswap",
   "version": "${version}",
   "name": "Spear-Mace Attribute Swap",
-  "description": "Performs a 1-click same-tick attribute swap between a Spear and a Mace on melee attacks.",
+  "description": "One-click Spear and Mace swapping with a transparent, toggleable status HUD.",
+  "icon": "assets/spearmaceswap/icon.png",
   "authors": [
     "OPSURVIVALX"
   ],

@@ -4,9 +4,13 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
@@ -16,14 +20,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /**
- * Client-side Fabric mod for Minecraft 26.3 that automates Spear <-> Mace attribute swapping in 1 click.
- *
- * How it works:
- * When you left-click an entity while holding a Spear (or Mace, depending on mode),
- * AttackEntityCallback runs right before MultiPlayerGameMode#attack sends
- * ServerboundSetCarriedItemPacket and ServerboundInteractPacket in the same tick.
- * Switching the hotbar slot here lets the server retain the first weapon's AttributeMap
- * (reach / attack speed) while applying the swapped weapon's enchantments and smash bonus.
+ * Client-side Spear <-> Mace swap helper for Minecraft 26.3.
  */
 public class SpearMaceSwapClient implements ClientModInitializer {
 
@@ -53,9 +50,11 @@ public class SpearMaceSwapClient implements ClientModInitializer {
     private static KeyMapping toggleKey;
     private static KeyMapping modeKey;
     private static KeyMapping autoReturnKey;
+    private static KeyMapping hudToggleKey;
 
     private static boolean enabled = true;
     private static boolean autoReturn = true;
+    private static boolean hudVisible = true;
     private static SwapMode mode = SwapMode.SPEAR_TO_MACE;
 
     private static int pendingReturnSlot = -1;
@@ -81,7 +80,20 @@ public class SpearMaceSwapClient implements ClientModInitializer {
                 KEY_CATEGORY
         ));
 
-        // 1-click same-tick attribute swap when left-clicking an entity
+        hudToggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.spearmaceswap.hud",
+                InputConstants.KEY_K,
+                KEY_CATEGORY
+        ));
+
+        // Attach before chat: this layer follows Minecraft's normal HUD visibility rules (F1).
+        HudElementRegistry.attachElementBefore(
+                VanillaHudElements.CHAT,
+                Identifier.fromNamespaceAndPath(MOD_ID, "status_hud"),
+                SpearMaceSwapClient::renderHud
+        );
+
+        // Switch hotbar slots at attack time so the selected weapon is used for the hit.
         AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
             if (!enabled || !level.isClientSide() || hand != InteractionHand.MAIN_HAND) {
                 return InteractionResult.PASS;
@@ -108,7 +120,6 @@ public class SpearMaceSwapClient implements ClientModInitializer {
             return InteractionResult.PASS;
         });
 
-        // Handle keybind toggles and 1-tick auto-return back to original weapon
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null) {
                 pendingReturnSlot = -1;
@@ -128,6 +139,10 @@ public class SpearMaceSwapClient implements ClientModInitializer {
                 autoReturn = !autoReturn;
             }
 
+            while (hudToggleKey.consumeClick()) {
+                hudVisible = !hudVisible;
+            }
+
             if (pendingReturnSlot != -1) {
                 if (returnDelayTicks > 0) {
                     returnDelayTicks--;
@@ -137,6 +152,41 @@ public class SpearMaceSwapClient implements ClientModInitializer {
                 }
             }
         });
+    }
+
+    /**
+     * Compact status panel. The dark panel uses ARGB alpha, so the world remains
+     * visible through it. Press K to hide/show the panel without disabling swapping.
+     */
+    private static void renderHud(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+        Minecraft client = Minecraft.getInstance();
+        if (!hudVisible || client.player == null) {
+            return;
+        }
+
+        int x = 8;
+        int y = 8;
+        int width = 194;
+        int height = 66;
+
+        // Semi-transparent background and a slim purple accent stripe.
+        graphics.fill(x, y, x + width, y + height, 0x99080B14);
+        graphics.fill(x, y, x + 3, y + height, 0xFF9B63FF);
+        graphics.text(client.font, "SPEAR-MACE SWAP", x + 10, y + 6, 0xFFFFFFFF, true);
+        graphics.fill(x + 10, y + 17, x + width - 8, y + 18, 0x779B63FF);
+
+        int enabledColor = enabled ? 0xFF65E69A : 0xFFFF737D;
+        int enabledRight = x + width - 28;
+        graphics.text(client.font, "1-CLICK SWAP", x + 10, y + 22, 0xFFE6E8F0, true);
+        graphics.text(client.font, enabled ? "ON" : "OFF", enabledRight, y + 22, enabledColor, true);
+
+        graphics.text(client.font, "MODE: " + mode.label, x + 10, y + 33, 0xFFE6E8F0, true);
+
+        int returnColor = autoReturn ? 0xFF65E69A : 0xFFFFC66D;
+        graphics.text(client.font, "AUTO-RETURN", x + 10, y + 44, 0xFFE6E8F0, true);
+        graphics.text(client.font, autoReturn ? "ON" : "OFF", enabledRight, y + 44, returnColor, true);
+
+        graphics.text(client.font, "K: SHOW / HIDE HUD", x + 10, y + 55, 0xFF9DA3B5, false);
     }
 
     private static int findSwapTargetSlot(Inventory inventory, ItemStack held) {
@@ -186,5 +236,4 @@ public class SpearMaceSwapClient implements ClientModInitializer {
         String path = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
         return path.equals("spear") || path.endsWith("_spear");
     }
-
 }

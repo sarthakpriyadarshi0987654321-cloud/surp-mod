@@ -1,34 +1,35 @@
 # Spear-Mace Attribute Swap (Fabric 26.3)
 
-A lightweight, client-side Fabric mod for **Minecraft 26.3** that performs a **1-click same-tick attribute swap** between a **Spear** and a **Mace** when you attack an entity.
+A lightweight, client-side Fabric mod for **Minecraft 26.3** that performs a **1-click hotbar swap** between a Spear and a Mace when you attack an entity. A compact status HUD shows the current settings.
 
-## Controls (Rebindable in Options -> Controls -> Key Binds)
+## Controls (Options -> Controls -> Key Binds)
 
 | Key | Action | Default |
 |---|---|---|
 | **G** | Toggle 1-Click Swap ON / OFF | ON |
-| **H** | Cycle Mode (`Spear -> Mace`, `Mace -> Spear`, `Auto Both`) | `Spear -> Mace` |
-| **J** | Toggle Auto-Return back to original slot after 1 tick | ON |
+| **H** | Cycle mode: Spear -> Mace, Mace -> Spear, Auto Both | Spear -> Mace |
+| **J** | Toggle auto-return to the original hotbar slot | ON |
+| **K** | Show / hide the status HUD (does not disable swapping) | SHOW |
+
+All keys can be rebound in Minecraft's Controls menu.
+
+## Status HUD
+
+The HUD appears in the top-left corner. Its dark background is semi-transparent, so the game remains visible behind it. It shows:
+
+- **1-Click Swap:** ON or OFF
+- **Mode:** the currently selected swap direction
+- **Auto-Return:** ON or OFF
+
+Press **K** to hide or show the status panel. The panel also follows Minecraft's normal F1 HUD visibility setting.
 
 ## How to Use In-Game
 
-1. Put any **Spear** (Wooden, Stone, Copper, Iron, Golden, Diamond, or Netherite) and a **Mace** anywhere in your **hotbar (slots 1-9)**.
-2. Hold your **Spear** and **Left-Click** a mob or player once.
-3. The mod switches to your **Mace** in the same tick as the attack packet, then automatically returns to your **Spear** on the next tick.
+1. Put a Spear and a Mace anywhere in your **hotbar (slots 1-9)**.
+2. Hold your Spear and left-click a mob or player.
+3. The mod switches to the Mace for the attack, then returns to the Spear on the next tick when Auto-Return is ON.
+4. Press **H** to change the direction or use **Auto Both** to swap in either direction.
 
-## How to Compile the `.jar` for Free (No Local Setup Needed)
+## Build
 
-Because this project includes a GitHub Actions workflow (`.github/workflows/build.yml`), GitHub can build the `.jar` in the cloud without slowing down your PC:
-
-1. Create a free repository on [GitHub](https://github.com/new) and upload all files from this ZIP (keeping the folder structure, including `.github/workflows/build.yml`).
-2. Open the **Actions** tab in your repository and click the running **Build Fabric Mod (26.3)** workflow.
-3. Once it turns green (~1-2 minutes), download the **`spear-mace-swap-26.3-fabric`** artifact at the bottom of the run page.
-4. Unzip it and drop `spear-mace-swap-1.0.0+26.3.jar` (not the `-sources` jar) into your `.minecraft/mods/` folder alongside **Fabric Loader 0.19.5+** and **Fabric API 26.3**.
-
-### Building Locally (Optional)
-
-If you have **JDK 25** and **Gradle 9.7+** installed:
-```bash
-gradle build
-```
-Your compiled mod will be in `build/libs/spear-mace-swap-1.0.0+26.3.jar`.
+GitHub Actions builds the mod automatically after each push. Open the **Actions** tab, choose the latest successful **Build Fabric Mod (26.3)** run, and download the `spear-mace-swap-26.3-fabric` artifact. Extract the ZIP and put the main mod `.jar` (not the sources jar) into your `.minecraft/mods/` folder with Fabric Loader and Fabric API for Minecraft 26.3.
