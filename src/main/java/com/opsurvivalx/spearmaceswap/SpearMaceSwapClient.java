@@ -17,21 +17,21 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.phys.HitResult;
 
 import java.lang.reflect.Method;
 
 /**
  * Client-side Spear <-> Mace swap helper for Minecraft 26.3.
  *
- * Alt + left-click while holding a spear charges the attack using a fast
- * hotbar item, then invokes Minecraft's native spear jab and leaves the
- * spear selected.
+ * Alt + left-click starts with the spear selected, charges on a fast slot,
+ * performs the spear's native jab using the attribute-swap packet order,
+ * recharges on the fast slot, and finishes with the spear selected.
  */
-public class SpearMaceSwapClient {
+public class SpearMaceSwapClient implements ClientModInitializer {
 
     public static final String MOD_ID = "spearmaceswap";
     private static final int AUTO_RETURN_DELAY_TICKS = 3;
+    private static final int MIN_QUICK_SLOT_TICKS = 2;
     private static final int MAX_LUNGE_WAIT_TICKS = 100;
 
     private enum SwapMode {
@@ -51,6 +51,11 @@ public class SpearMaceSwapClient {
         }
     }
 
+    private enum LungePhase {
+        CHARGE_BEFORE_JAB,
+        CHARGE_AFTER_JAB
+    }
+
     private static final KeyMapping.Category KEY_CATEGORY = KeyMapping.Category.register(
             Identifier.fromNamespaceAndPath(MOD_ID, "main")
     );
@@ -65,26 +70,22 @@ public class SpearMaceSwapClient {
     private static boolean hudVisible = true;
     private static SwapMode mode = SwapMode.AUTO_BOTH;
 
-    // Normal spear/mace return state.
     private static int pendingReturnSlot = -1;
     private static int pendingSwappedSlot = -1;
     private static int returnDelayTicks = 0;
 
-    // Lunge cooldown-swap state. The player begins and ends with the spear.
     private static boolean pendingLunge = false;
+    private static LungePhase lungePhase = LungePhase.CHARGE_BEFORE_JAB;
     private static int lungeSpearSlot = -1;
     private static int lungeQuickSlot = -1;
     private static int lungeWaitTicks = 0;
-    private static HitResult lungeHitResult;
 
     private static String lastStatus = "READY";
     private static int lastStatusTicks = 0;
     private static Method nativeStartAttackMethod;
 
-    private SpearMaceSwapClient() {
-    }
-
-    public static void initialize() {
+    @Override
+    public void onInitializeClient() {
         toggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.spearmaceswap.toggle", InputConstants.KEY_G, KEY_CATEGORY
         ));
@@ -105,12 +106,12 @@ public class SpearMaceSwapClient {
         );
 
         ClientPreAttackCallback.EVENT.register((client, player, clickCount) -> {
-            // Keep cancelling vanilla attacks while a delayed Lunge is in progress.
+            // Suppress normal attacks while the automated two-stage Lunge is running.
             if (pendingLunge) {
                 return true;
             }
 
-            if (!enabled || clickCount == 0 || client.hitResult == null) {
+            if (!enabled || clickCount == 0) {
                 return false;
             }
 
@@ -118,7 +119,8 @@ public class SpearMaceSwapClient {
             int currentSlot = inventory.getSelectedSlot();
             ItemStack held = inventory.getItem(currentSlot);
 
-            // Alt + left-click while starting with the spear.
+            // Alt + left-click while holding a spear. The player starts and ends
+            // with the spear selected; the quick slot is only used during cooldown.
             if (isSpear(held) && client.hasAltDown()) {
                 if (pendingReturnSlot != -1) {
                     setStatus("WAIT FOR WEAPON RETURN");
@@ -127,19 +129,19 @@ public class SpearMaceSwapClient {
 
                 int quickSlot = findQuickCooldownSlot(inventory, currentSlot);
                 if (quickSlot == -1) {
-                    setStatus("NEED EMPTY / FOOD HOTBAR SLOT");
+                    setStatus("NEED EMPTY SLOT OR FOOD IN HOTBAR");
                     return true;
                 }
 
                 pendingLunge = true;
+                lungePhase = LungePhase.CHARGE_BEFORE_JAB;
                 lungeSpearSlot = currentSlot;
                 lungeQuickSlot = quickSlot;
                 lungeWaitTicks = 0;
-                lungeHitResult = client.hitResult;
 
                 selectHotbarSlot(client, quickSlot);
                 setStatus("LUNGE: CHARGING ON QUICK SLOT");
-                return true; // Do not let vanilla attack before the swap sequence.
+                return true;
             }
 
             if (pendingReturnSlot != -1) {
@@ -149,8 +151,8 @@ public class SpearMaceSwapClient {
 
             boolean holdingSpear = isSpear(held);
             boolean holdingMace = isMace(held);
-
             int targetSlot = findSwapTargetSlot(inventory, holdingSpear, holdingMace);
+
             if (targetSlot == -1) {
                 if (holdingSpear) {
                     setStatus("NO MACE IN HOTBAR");
@@ -222,7 +224,7 @@ public class SpearMaceSwapClient {
 
         Inventory inventory = client.player.getInventory();
 
-        // If the player manually scrolls to another slot, cancel rather than fighting their input.
+        // Respect manual hotbar scrolling instead of fighting the player's input.
         if (inventory.getSelectedSlot() != lungeQuickSlot) {
             clearPendingLunge();
             setStatus("LUNGE CANCELLED - SLOT CHANGED");
@@ -230,47 +232,56 @@ public class SpearMaceSwapClient {
         }
 
         lungeWaitTicks++;
-
-        // The quick item (empty hand, bread, golden carrot, etc.) supplies the
-        // faster attack cooldown. Once ready, swap to spear and run native jab.
-        if (client.player.getAttackStrengthScale(0.0F) >= 1.0F) {
-            selectHotbarSlot(client, lungeSpearSlot);
-
-            HitResult currentHitResult = client.hitResult;
-            client.hitResult = lungeHitResult;
-            boolean attackStarted = invokeNativeStartAttack(client);
-            client.hitResult = currentHitResult;
-
-            if (attackStarted) {
-                clearPendingLunge();
-                setStatus("LUNGE JAB FIRED - SPEAR READY");
-                return;
-            }
-
-            // startAttack can reject a click during miss-time / busy-hand frames.
-            // Return to the quick slot and retry while charging, up to the timeout.
-            selectHotbarSlot(client, lungeQuickSlot);
-        }
-
         if (lungeWaitTicks >= MAX_LUNGE_WAIT_TICKS) {
             selectHotbarSlot(client, lungeSpearSlot);
             clearPendingLunge();
             setStatus("LUNGE TIMEOUT - TRY AGAIN");
+            return;
         }
+
+        if (lungeWaitTicks < MIN_QUICK_SLOT_TICKS
+                || client.player.getAttackStrengthScale(0.0F) < 1.0F) {
+            return;
+        }
+
+        if (lungePhase == LungePhase.CHARGE_BEFORE_JAB) {
+            // This is the critical same-tick packet sequence:
+            // quick slot already active on the server -> select spear -> native jab
+            // -> immediately select quick slot again to refill cooldown quickly.
+            selectHotbarSlot(client, lungeSpearSlot);
+
+            if (!invokeNativeStartAttack(client)) {
+                // Native attack was temporarily blocked (for example by miss-time).
+                // Return to the quick item and retry after its cooldown condition.
+                selectHotbarSlot(client, lungeQuickSlot);
+                lungeWaitTicks = 0;
+                return;
+            }
+
+            selectHotbarSlot(client, lungeQuickSlot);
+            lungePhase = LungePhase.CHARGE_AFTER_JAB;
+            lungeWaitTicks = 0;
+            setStatus("LUNGE JAB FIRED - RECHARGING");
+            return;
+        }
+
+        // The quick slot has recharged. End with the spear selected and ready
+        // for the next Alt-click cycle.
+        selectHotbarSlot(client, lungeSpearSlot);
+        clearPendingLunge();
+        setStatus("READY - SPEAR SELECTED");
     }
 
     private static boolean invokeNativeStartAttack(Minecraft client) {
         try {
             if (nativeStartAttackMethod == null) {
-                // method_1536 is the intermediary name used by Fabric at runtime.
-                // Mojang-mapped name is included as a development fallback.
-                for (String name : new String[]{"method_1536", "startAttack", "doAttack"}) {
+                for (String name : new String[]{"startAttack", "method_1536", "doAttack"}) {
                     try {
                         nativeStartAttackMethod = Minecraft.class.getDeclaredMethod(name);
                         nativeStartAttackMethod.setAccessible(true);
                         break;
                     } catch (NoSuchMethodException ignored) {
-                        // Try the next name for this runtime mapping set.
+                        // Try the next name for mappings used by this runtime.
                     }
                 }
             }
@@ -281,7 +292,7 @@ public class SpearMaceSwapClient {
             }
 
             Object result = nativeStartAttackMethod.invoke(client);
-            return result instanceof Boolean value && value;
+            return !(result instanceof Boolean value) || value;
         } catch (ReflectiveOperationException | RuntimeException exception) {
             setStatus("LUNGE ERROR - SEE LOG");
             return false;
@@ -310,7 +321,10 @@ public class SpearMaceSwapClient {
         if (!pendingLunge) {
             return;
         }
-        selectHotbarSlot(client, lungeSpearSlot);
+        if (client.player != null
+                && client.player.getInventory().getSelectedSlot() == lungeQuickSlot) {
+            selectHotbarSlot(client, lungeSpearSlot);
+        }
         clearPendingLunge();
         setStatus(message);
     }
@@ -333,10 +347,10 @@ public class SpearMaceSwapClient {
 
     private static void clearPendingLunge() {
         pendingLunge = false;
+        lungePhase = LungePhase.CHARGE_BEFORE_JAB;
         lungeSpearSlot = -1;
         lungeQuickSlot = -1;
         lungeWaitTicks = 0;
-        lungeHitResult = null;
     }
 
     private static void setStatus(String message) {
@@ -360,17 +374,15 @@ public class SpearMaceSwapClient {
         graphics.text(client.font, secondLine, 8, 19, 0xFFFFFFFF, true);
     }
 
-    /**
-     * Prefer an empty slot, then items with no weapon attack-speed penalty.
-     * The listed foods/utility items are safe quick-cooldown choices.
-     */
     private static int findQuickCooldownSlot(Inventory inventory, int currentSlot) {
+        // Empty hand first.
         for (int slot = 0; slot < 9; slot++) {
             if (slot != currentSlot && inventory.getItem(slot).isEmpty()) {
                 return slot;
             }
         }
 
+        // Food is next: it has no slow weapon attack-speed modifier.
         for (int slot = 0; slot < 9; slot++) {
             if (slot != currentSlot && isQuickCooldownItem(inventory.getItem(slot))) {
                 return slot;
@@ -397,8 +409,7 @@ public class SpearMaceSwapClient {
                     "rabbit_stew", "suspicious_stew", "melon_slice",
                     "sweet_berries", "glow_berries", "dried_kelp",
                     "chorus_fruit", "rotten_flesh", "spider_eye",
-                    "honey_bottle", "wind_charge", "ender_pearl",
-                    "snowball", "egg" -> true;
+                    "honey_bottle" -> true;
             default -> false;
         };
     }
