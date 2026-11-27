@@ -1,35 +1,29 @@
 # Spear-Mace Attribute Swap (Fabric 26.3)
 
-A lightweight, client-side Fabric mod for **Minecraft 26.3** that performs a **1-click hotbar swap** between a Spear and a Mace when you attack an entity. A compact status HUD shows the current settings.
+Client-side Fabric mod with same-tick Spear/Mace swapping, a Lunge cooldown-swap shortcut, and a minimal status HUD.
 
-## Controls (Options -> Controls -> Key Binds)
+## Controls
 
-| Key | Action | Default |
-|---|---|---|
-| **G** | Toggle 1-Click Swap ON / OFF | ON |
-| **H** | Cycle mode: Spear -> Mace, Mace -> Spear, Auto Both | Spear -> Mace |
-| **J** | Toggle auto-return to the original hotbar slot | ON |
-| **K** | Show / hide the status HUD (does not disable swapping) | SHOW |
+| Input | Action |
+|---|---|
+| G | Toggle 1-click Spear/Mace swap |
+| H | Cycle Spear -> Mace, Mace -> Spear, Auto Both |
+| J | Toggle normal auto-return |
+| K | Show / hide the HUD |
+| **Hold Alt + left-click while holding a Spear** | **Lunge cooldown swap** |
 
-All keys can be rebound in Minecraft's Controls menu.
+## Lunge cooldown swap
 
-## Status HUD
+While holding a Spear, hold **Alt** and left-click an entity. The mod selects an empty hotbar slot first; if none is available, it uses a food slot (for example bread or porkchop). It sends that selected-slot packet before vanilla processes the attack, then automatically returns to the Spear after one tick so the next Alt-click can be used.
 
-The HUD appears in the top-left corner. Its dark background is semi-transparent, so the game remains visible behind it. It shows:
+This is a cooldown/attribute-swap technique for the Java spear's Lunge jab. It does not create a dash by itself: the Spear must have the **Lunge** enchantment, the jab must be valid, and normal Lunge conditions (including enough hunger and not being in water or flying with an Elytra) still apply. Server anti-cheat or server-side combat changes may reject or alter swap techniques.
 
-- **1-Click Swap:** ON or OFF
-- **Mode:** the currently selected swap direction
-- **Auto-Return:** ON or OFF
+The HUD is intentionally tiny: two lines of white text with no background. Press K to hide/show it. F1 also hides it with the normal game HUD.
 
-Press **K** to hide or show the status panel. The panel also follows Minecraft's normal F1 HUD visibility setting.
+## Standard Spear/Mace swap
 
-## How to Use In-Game
-
-1. Put a Spear and a Mace anywhere in your **hotbar (slots 1-9)**.
-2. Hold your Spear and left-click a mob or player.
-3. The mod switches to the Mace for the attack, then returns to the Spear on the next tick when Auto-Return is ON.
-4. Press **H** to change the direction or use **Auto Both** to swap in either direction.
+Put both a Spear and Mace in the hotbar. In Auto Both mode, left-click an entity while holding either weapon. The mod changes to the matching weapon before vanilla sends the attack.
 
 ## Build
 
-GitHub Actions builds the mod automatically after each push. Open the **Actions** tab, choose the latest successful **Build Fabric Mod (26.3)** run, and download the `spear-mace-swap-26.3-fabric` artifact. Extract the ZIP and put the main mod `.jar` (not the sources jar) into your `.minecraft/mods/` folder with Fabric Loader and Fabric API for Minecraft 26.3.
+GitHub Actions builds the mod automatically after each push. Open the Actions tab, select the latest successful **Build Fabric Mod (26.3)** run, and download the `spear-mace-swap-26.3-fabric` artifact. Extract the ZIP and put the main mod `.jar` (not the sources jar) into `.minecraft/mods` alongside Fabric Loader and Fabric API for Minecraft 26.3.
