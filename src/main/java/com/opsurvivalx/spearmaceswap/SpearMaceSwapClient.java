@@ -18,6 +18,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.EntityHitResult;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * Client-side Spear <-> Mace swap helper for Minecraft 26.3.
@@ -108,6 +109,29 @@ public class SpearMaceSwapClient implements ClientModInitializer {
             boolean holdingSpear = isSpear(held);
             boolean holdingMace = isMace(held);
 
+            // Alt + left-click performs a Lunge/cooldown swap.
+            if (holdingSpear && isAltDown(client)) {
+                int quickSlot = findQuickCooldownSlot(inventory, currentSlot);
+                if (quickSlot == -1) {
+                    setStatus("LUNGE NEEDS EMPTY SLOT OR FOOD");
+                    return false;
+                }
+
+                inventory.setSelectedSlot(quickSlot);
+                if (client.getConnection() != null) {
+                    client.getConnection().send(new ServerboundSetCarriedItemPacket(quickSlot));
+                }
+
+                String quickItem = inventory.getItem(quickSlot).isEmpty() ? "EMPTY HAND" : "FOOD SLOT";
+                setStatus("LUNGE DASH SWAP: " + quickItem);
+
+                // Return after the attack tick so another Alt-click can trigger.
+                pendingReturnSlot = currentSlot;
+                pendingSwappedSlot = quickSlot;
+                returnDelayTicks = 1;
+                return false;
+            }
+
             int targetSlot = findSwapTargetSlot(inventory, holdingSpear, holdingMace);
             if (targetSlot == -1) {
                 if (holdingSpear) {
@@ -191,6 +215,54 @@ public class SpearMaceSwapClient implements ClientModInitializer {
         });
     }
 
+    private static boolean isAltDown(Minecraft client) {
+        long window = client.getWindow().getWindow();
+        return GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_ALT) == GLFW.GLFW_PRESS
+                || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_ALT) == GLFW.GLFW_PRESS;
+    }
+
+    /**
+     * Prefer an empty hand, then a food item. Both use the player's default
+     * attack speed instead of the spear's slow attack-speed modifier.
+     */
+    private static int findQuickCooldownSlot(Inventory inventory, int currentSlot) {
+        for (int slot = 0; slot < 9; slot++) {
+            if (slot != currentSlot && inventory.getItem(slot).isEmpty()) {
+                return slot;
+            }
+        }
+
+        for (int slot = 0; slot < 9; slot++) {
+            if (slot != currentSlot && isFoodCooldownItem(inventory.getItem(slot))) {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isFoodCooldownItem(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+
+        String path = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+        return switch (path) {
+            case "apple", "golden_apple", "enchanted_golden_apple",
+                    "bread", "porkchop", "cooked_porkchop",
+                    "beef", "cooked_beef", "chicken", "cooked_chicken",
+                    "mutton", "cooked_mutton", "rabbit", "cooked_rabbit",
+                    "cod", "cooked_cod", "salmon", "cooked_salmon",
+                    "tropical_fish", "pufferfish", "potato", "baked_potato",
+                    "poisonous_potato", "carrot", "golden_carrot",
+                    "beetroot", "beetroot_soup", "mushroom_stew",
+                    "rabbit_stew", "suspicious_stew", "melon_slice",
+                    "sweet_berries", "glow_berries", "dried_kelp",
+                    "chorus_fruit", "rotten_flesh", "spider_eye",
+                    "honey_bottle" -> true;
+            default -> false;
+        };
+    }
+
     private static void clearPendingReturn() {
         pendingReturnSlot = -1;
         pendingSwappedSlot = -1;
@@ -208,29 +280,15 @@ public class SpearMaceSwapClient implements ClientModInitializer {
             return;
         }
 
-        int x = 8;
-        int y = 8;
-        int width = 220;
-        int height = 78;
-        graphics.fill(x, y, x + width, y + height, 0x99080B14);
-        graphics.fill(x, y, x + 3, y + height, 0xFF9B63FF);
-        graphics.text(client.font, "SPEAR-MACE SWAP", x + 10, y + 6, 0xFFFFFFFF, true);
-        graphics.fill(x + 10, y + 17, x + width - 8, y + 18, 0x779B63FF);
-
-        int right = x + width - 28;
-        graphics.text(client.font, "1-CLICK SWAP", x + 10, y + 22, 0xFFE6E8F0, true);
-        graphics.text(client.font, enabled ? "ON" : "OFF", right, y + 22,
-                enabled ? 0xFF65E69A : 0xFFFF737D, true);
-
-        graphics.text(client.font, "MODE: " + mode.label, x + 10, y + 33, 0xFFE6E8F0, true);
-        graphics.text(client.font, "AUTO-RETURN", x + 10, y + 44, 0xFFE6E8F0, true);
-        graphics.text(client.font, autoReturn ? "ON" : "OFF", right, y + 44,
-                autoReturn ? 0xFF65E69A : 0xFFFFC66D, true);
-
-        String status = lastStatusTicks > 0 ? lastStatus : "READY";
-        graphics.text(client.font, status, x + 10, y + 57, 0xFFBFA1FF, true);
-        graphics.text(client.font, "G: ON/OFF   H: MODE   J: RETURN   K: HUD",
-                x + 10, y + 68, 0xFF9DA3B5, false);
+        // Minimal HUD: white text only, no panel or coloured decoration.
+        String firstLine = "SPEAR-MACE " + (enabled ? "ON" : "OFF")
+                + " | " + mode.label.toUpperCase()
+                + " | RETURN " + (autoReturn ? "ON" : "OFF");
+        String secondLine = lastStatusTicks > 0
+                ? lastStatus
+                : "ALT+LMB LUNGE DASH | K HUD";
+        graphics.text(client.font, firstLine, 8, 8, 0xFFFFFFFF, true);
+        graphics.text(client.font, secondLine, 8, 19, 0xFFFFFFFF, true);
     }
 
     private static int findSwapTargetSlot(Inventory inventory, boolean holdingSpear, boolean holdingMace) {
